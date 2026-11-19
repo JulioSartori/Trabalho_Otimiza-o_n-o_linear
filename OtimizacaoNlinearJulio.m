@@ -204,11 +204,34 @@ fprintf('O tau_init (atraso alvo médio da Eq. 50) é: %.4f amostras\n', tau_ini
 fprintf('Atraso Máximo: %.2f amostras\n', tau_max);
 fprintf('Atraso Mínimo: %.2f amostras\n', tau_min);
 
-%Q_tau1=100*(tau_max-tau_min)/(tau_max+tau_min)
+% Vetor de frequências normalizadas na banda de passagem (rad/amostra)
+w_f = 2 * pi * w_pass / Fs; 
 
-alfa_n = 1 - a0^2 + a1*(1 - a0)*cos(Fpass);
-beta_n = a0^2 + a1^2 + 1 + 2*a0*(2*cos(Fpass).^2 - 1) + 2*a1*(a0 + 1)*cos(Fpass);
-alfa_d = 1 - b0^2 + b1*(1 - b0)*cos(Fpass);
-beta_d = b0^2 + b1^2 + 1 + 2*b0*(2*cos(Fpass).^2 - 1) + 2*b1*(b0 + 1)*cos(Fpass);
+J = size(sos_init, 1); % Número total de seções biquadráticas
+tau_h = zeros(size(w_f));
 
-tau_h = -(alfa_n)/(beta_n) + (alfa_d)/(beta_d)
+for i = 1:J
+    % Mapeamento da matriz SOS do MATLAB [b0 b1 b2 a0 a1 a2] para a notação do artigo
+    % Normalizando pelo termo líder de cada polinômio (caso b0 ou a0 ~= 1)
+    a1 = sos_init(i, 2) / sos_init(i, 1);
+    a0 = sos_init(i, 3) / sos_init(i, 1);
+    
+    b1 = sos_init(i, 5) / sos_init(i, 4);
+    b0 = sos_init(i, 6) / sos_init(i, 4);
+    
+    % Equações (4) a (7)
+    alfa_n = 1 - a0^2 + a1*(1 - a0)*cos(w_f);
+    beta_n = a0^2 + a1^2 + 1 + 2*a0*(2*cos(w_f).^2 - 1) + 2*a1*(a0 + 1)*cos(w_f);
+    
+    alfa_d = 1 - b0^2 + b1*(1 - b0)*cos(w_f);
+    beta_d = b0^2 + b1^2 + 1 + 2*b0*(2*cos(w_f).^2 - 1) + 2*b1*(b0 + 1)*cos(w_f);
+    
+    % Equação (3): Acumula o somatório das J seções
+    tau_h = tau_h - (alfa_n ./ beta_n) + (alfa_d ./ beta_d);
+end
+
+tau_h_max=max(tau_h);
+
+tau_h_min=min(tau_h);
+
+Q_tau=100*(tau_h_max-tau_h_min)/(tau_h_max+tau_h_min)
