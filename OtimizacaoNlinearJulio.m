@@ -83,7 +83,7 @@ disp('Função de Transferência do Filtro H(z):');
 H_z
 
 
-[omega_k, r_k, p_k] = OmegaRaio(0, Fpass, 0.90, 8, Fs);
+[omega_k, r_k, p_k] = OmegaRaio(0, Fpass, 0.90, 6, Fs);
 
 M = length(omega_k);
 
@@ -235,3 +235,88 @@ tau_h_max=max(tau_h);
 tau_h_min=min(tau_h);
 
 Q_tau=100*(tau_h_max-tau_h_min)/(tau_h_max+tau_h_min)
+
+% =========================================================================
+% OTIMIZAÇÃO NÃO LINEAR: BARREIRA LOGARÍTMICA + NEWTON MODIFICADO (L2)
+% =========================================================================
+w_rad = 2 * pi * w_pass(:) / Fs;          % Frequências na banda de passagem (rad/amostra)
+tau_elip = grpdelay(sos, w_pass, Fs);     % Atraso fixo do filtro elíptico
+tau_elip = tau_elip(:);
+
+% Extrai coeficientes polinomiais iniciais dos M biquads passa-tudo
+M = size(sos_allpass, 1);
+b0_init = sos_allpass(:, 6) ./ sos_allpass(:, 4);
+b1_init = sos_allpass(:, 5) ./ sos_allpass(:, 4);
+c_init  = [b0_init; b1_init];
+
+
+
+% =========================================================================
+% PARÂMETROS AJUSTADOS DO SOLVER
+% =========================================================================
+eps_s = 0.005; % r_max = 0.995 (espaço suficiente para o pico em 20 Hz)
+[A_est, b_est] = monta_matriz_estabilidade(M, eps_s);
+
+opts.mu0        = 1e-3;   % Barreira inicial suave (não expulsa polos de z = +1)
+opts.gamma      = 0.2;    % Redução de mu por ciclo
+opts.max_ext    = 10;     % Ciclos da barreira
+opts.max_int    = 150;    % Mais iterações internas para acomodar os 8 biquads
+opts.tol_ext    = 1e-9;   % Critério de parada da barreira
+opts.tol_int    = 1e-7;   % Critério de parada do gradiente
+opts.usar_IRLS  = true;   % true = L2 ponderada (derruba pico na borda); false = L2 pura
+opts.n_irls     = 6;      % Rodadas de ajuste de peso IRLS após a barreira
+opts.verbose    = true;
+
+% --- PASSO 3a: Inicialização com tau_init (médio) ---
+fprintf('\n=== Rodando Passo 3a (tau_init medio) ===\n');
+x0_a = [c_init; tau_init_scalar];
+[x_opt_a, hist_a] = otimiza_barreira_newton(x0_a, M, w_rad, tau_elip, A_est, b_est, opts);
+Q_a = calcula_Q_tau(x_opt_a, M, w_rad, tau_elip);
+
+% --- PASSO 3b (opcional): Inicializações com tau_init_max e tau_init_min ---
+opts.verbose = true; % Desliga log detalhado para não poluir o console
+x0_b = [c_init; tau_max];
+[x_opt_b, hist_b] = otimiza_barreira_newton(x0_b, M, w_rad, tau_elip, A_est, b_est, opts);
+Q_b = calcula_Q_tau(x_opt_b, M, w_rad, tau_elip);
+
+x0_c = [c_init; tau_min];
+[x_opt_c, hist_c] = otimiza_barreira_newton(x0_c, M, w_rad, tau_elip, A_est, b_est, opts);
+Q_c = calcula_Q_tau(x_opt_c, M, w_rad, tau_elip);
+
+% --- SELEÇÃO DA MELHOR SOLUÇÃO PELO MENOR Q_tau ---
+Q_init = calcula_Q_tau(x0_a, M, w_rad, tau_elip);
+[Q_melhor, idx] = min([Q_a, Q_b, Q_c]);
+solucoes = {x_opt_a, x_opt_b, x_opt_c};
+nomes    = {'3a (tau_init)', '3b (tau_max)', '3b (tau_min)'};
+x_final  = solucoes{idx};
+
+fprintf('\n================ RESULTADO FINAL ================\n');
+fprintf('Q_tau ANTES da otimização:      %.4f %%\n', Q_init);
+fprintf('Q_tau Passo 3a (tau_init):      %.4f %% (modificações Newton: %d)\n', Q_a, hist_a.n_mod);
+fprintf('Q_tau Passo 3b (tau_max):       %.4f %% (modificações Newton: %d)\n', Q_b, hist_b.n_mod);
+fprintf('Q_tau Passo 3b (tau_min):       %.4f %% (modificações Newton: %d)\n', Q_c, hist_c.n_mod);
+fprintf('Melhor solução: %s -> Q_tau = %.4f %%, tau* = %.2f amostras\n', ...
+        nomes{idx}, Q_melhor, x_final(end));
+
+% --- RECONSTRUÇÃO DA MATRIZ SOS FINAL E GRÁFICOS COMPARATIVOS ---
+sos_ap_opt = monta_sos_allpass(x_final, M);
+sos_opt    = [sos; sos_ap_opt];
+
+tau_antes  = grpdelay(sos_init, w_pass, Fs);
+tau_depois = grpdelay(sos_opt,  w_pass, Fs);
+
+figure('Name', 'Comparação do Atraso de Grupo (Banda de Passagem)', 'Position', [150, 150, 950, 420]);
+subplot(1,2,1);
+plot(w_pass, tau_antes, 'r--', 'LineWidth', 1.4); hold on;
+plot(w_pass, tau_depois, 'b-', 'LineWidth', 1.8);
+yline(x_final(end), 'k:', 'LineWidth', 1.2);
+xlabel('Frequência (Hz)'); ylabel('Atraso de Grupo (amostras)');
+title(sprintf('Equalização L_2 (Q_\\tau: %.2f%% \\rightarrow %.2f%%)', Q_init, Q_melhor));
+legend('Antes (H_{init})', 'Depois (Otimizado)', '\tau^* ótimo', 'Location', 'best');
+grid on;
+
+subplot(1,2,2);
+[z_opt, p_opt, ~] = sos2zp(sos_opt);
+zplane(z_opt, p_opt);
+title(sprintf('Polos e Zeros Otimizados (r_{max} = %.2f)', 1 - eps_s));
+grid on;
