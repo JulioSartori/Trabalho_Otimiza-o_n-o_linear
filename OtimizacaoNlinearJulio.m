@@ -340,3 +340,110 @@ xticks(0:10:100); % Alinhamento perfeito com o gráfico de cima
 xline(Fpass, 'r--', 'Fim do Passband', 'LabelHorizontalAlignment', 'left');
 xline(Fstop, 'k--', 'Início do Stopband', 'LabelHorizontalAlignment', 'left');
 
+% =========================================================================
+% PLOTAGEM DA REGIÃO VIÁVEL CONVEXA NO PLANO (b1, b0)
+% =========================================================================
+r_max  = 1 - eps_s;
+b0_opt = x_final(1:M);
+b1_opt = x_final(M+1:2*M);
+
+% Vértices dos triângulos no plano (b1, b0)
+% Região viável X_i (b1 < 0)
+x_viavel = [-2*r_max, 0, 0];
+y_viavel = [r_max^2,  r_max^2, -r_max^2];
+
+% Metade excluída do triângulo de Jury (b1 >= 0)
+x_excl = [0, 2*r_max, 0];
+y_excl = [r_max^2, r_max^2, -r_max^2];
+
+% Limite teórico de estabilidade (|z| = 1) para referência
+x_unit = [-2, 2, 0, -2];
+y_unit = [1,  1, -1, 1];
+
+fig_jury = figure('Name', 'Região Viável Convexa - Plano (b1, b0)', ...
+                  'Color', 'w', 'Position', [120, 120, 1050, 460]);
+
+% --- SUBPLOT 1: Visão completa do triângulo de Jury ---
+subplot(1, 2, 1);
+hold on; grid on; box on;
+
+% Regiões
+h_excl = fill(x_excl, y_excl, [0.88 0.88 0.88], ...
+              'FaceAlpha', 0.65, 'EdgeColor', [0.55 0.55 0.55], ...
+              'LineStyle', ':', 'LineWidth', 1.1);
+h_viav = fill(x_viavel, y_viavel, [0.12 0.47 0.71], ...
+              'FaceAlpha', 0.16, 'EdgeColor', [0.05 0.28 0.55], ...
+              'LineStyle', '--', 'LineWidth', 1.4);
+h_unit = plot(x_unit, y_unit, 'k:', 'LineWidth', 0.9);
+
+% Eixos
+xline(0, 'k-', 'LineWidth', 0.7, 'HandleVisibility', 'off');
+yline(0, 'k-', 'LineWidth', 0.7, 'HandleVisibility', 'off');
+
+% Trajetórias (segmentos entre inicial e otimizado)
+for i = 1:M
+    plot([b1_init(i), b1_opt(i)], [b0_init(i), b0_opt(i)], '-', ...
+         'Color', [0.45 0.45 0.45], 'LineWidth', 0.9, 'HandleVisibility', 'off');
+end
+
+% Pontos iniciais e otimizados
+h_ini = plot(b1_init, b0_init, 'o', 'MarkerSize', 6, ...
+             'MarkerEdgeColor', [0.80 0.15 0.15], 'MarkerFaceColor', 'w', ...
+             'LineWidth', 1.3);
+h_opt = plot(b1_opt, b0_opt, 's', 'MarkerSize', 6, ...
+             'MarkerEdgeColor', [0.00 0.42 0.22], ...
+             'MarkerFaceColor', [0.00 0.42 0.22]);
+
+% Rótulos e limites
+xlabel('$b_{1i}$', 'Interpreter', 'latex', 'FontSize', 12);
+ylabel('$b_{0i}$', 'Interpreter', 'latex', 'FontSize', 12);
+title(sprintf('Regi\\~ao Vi\\''avel $\\mathcal{X}_i$ ($r_{\\max} = %.3f$)', r_max), ...
+      'Interpreter', 'latex', 'FontSize', 12);
+xlim([-2.25, 2.25]);
+ylim([-1.20, 1.20]);
+
+legend([h_viav, h_excl, h_unit, h_ini, h_opt], ...
+       {'Regi\~ao vi\''avel $\mathcal{X}_i$ ($b_{1i} < 0$)', ...
+        'Exclu\''ida ($b_{1i} \ge 0$)', ...
+        'Limite $|z| = 1$', ...
+        'Inicial ($H_{\mathrm{init}}$)', ...
+        'Otimizado ($H_{\mathrm{opt}}$)'}, ...
+       'Interpreter', 'latex', 'Location', 'south', 'FontSize', 9);
+
+% --- SUBPLOT 2: Zoom na vizinhança dos coeficientes ---
+subplot(1, 2, 2);
+hold on; grid on; box on;
+
+fill(x_viavel, y_viavel, [0.12 0.47 0.71], ...
+     'FaceAlpha', 0.16, 'EdgeColor', [0.05 0.28 0.55], ...
+     'LineStyle', '--', 'LineWidth', 1.4);
+plot(x_unit, y_unit, 'k:', 'LineWidth', 1.0);
+
+for i = 1:M
+    plot([b1_init(i), b1_opt(i)], [b0_init(i), b0_opt(i)], '-', ...
+         'Color', [0.45 0.45 0.45], 'LineWidth', 1.0);
+end
+
+plot(b1_init, b0_init, 'o', 'MarkerSize', 6.5, ...
+     'MarkerEdgeColor', [0.80 0.15 0.15], 'MarkerFaceColor', 'w', ...
+     'LineWidth', 1.3);
+plot(b1_opt, b0_opt, 's', 'MarkerSize', 6.5, ...
+     'MarkerEdgeColor', [0.00 0.42 0.22], ...
+     'MarkerFaceColor', [0.00 0.42 0.22]);
+
+% Limites automáticos com margem ao redor dos pontos e do vértice (-2*r_max, r_max^2)
+b1_todos = [b1_init(:); b1_opt(:); -2*r_max];
+b0_todos = [b0_init(:); b0_opt(:);  r_max^2];
+marg_x = max(0.03, 0.15 * (max(b1_todos) - min(b1_todos)));
+marg_y = max(0.02, 0.15 * (max(b0_todos) - min(b0_todos)));
+
+xlim([min(b1_todos) - marg_x, max(b1_todos) + marg_x]);
+ylim([min(b0_todos) - marg_y, max(b0_todos) + marg_y]);
+
+xlabel('$b_{1i}$', 'Interpreter', 'latex', 'FontSize', 12);
+ylabel('$b_{0i}$', 'Interpreter', 'latex', 'FontSize', 12);
+title('Detalhe da Vizinhan\c{c}a dos Coeficientes', ...
+      'Interpreter', 'latex', 'FontSize', 12);
+
+% --- Exportação vetorial para Overleaf ---
+exportgraphics(fig_jury, 'regiao_viavel_jury.pdf', 'ContentType', 'vector');
